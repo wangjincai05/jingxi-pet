@@ -424,6 +424,7 @@ function buildMenuTemplate(): MenuItemConstructorOptions[] {
   const routine: MenuItemConstructorOptions[] = [
     asleep ? { label: '⏰ 轻声叫醒', click: () => runWake() } : { label: '🌙 让她去睡觉', click: () => runSleep() },
     { label: '🏠 打开鲸汐的小屋', click: () => showDashboard() },
+    { label: '⚙️ 打开设置', click: () => showDashboard('settings') },
   ];
 
   const reminderItems: MenuItemConstructorOptions[] = [

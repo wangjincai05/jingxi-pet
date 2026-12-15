@@ -178,6 +178,30 @@ test('手动睡眠能补精力，睡饱自动醒，中途可叫醒', () => {
   assert.equal(wakeUp(napping, t0 + 2 * H).ok, true);
 });
 
+test('睡觉持续回能：不等整点也涨，回到 100 才醒', () => {
+  const t0 = at(10);
+  const slept = startSleep({ ...createState(t0), energy: 30 }, t0).state;
+  const after5m = settle(slept, t0 + 5 * 60_000);
+  assert.ok(after5m.energy >= 31, `5 分钟就该回 1 点，实际 ${after5m.energy}`);
+  const after30m = settle(slept, t0 + 30 * 60_000);
+  assert.ok(Math.abs(after30m.energy - 36) < 0.2, `半小时应回到 36，实际 ${after30m.energy}`);
+  const afterFull = settle(slept, t0 + 6 * 3_600_000);
+  assert.equal(afterFull.energy, 100);
+  assert.equal(afterFull.sleepMode, 'auto');
+  assert.ok(afterFull.diary.some((line) => line.includes('睡饱了')));
+});
+
+test('桌面投喂与洗澡都计入累计记录和每日任务', () => {
+  const now = at(10);
+  const fed = interact(createState(now), 'feed-krill', now).state;
+  assert.equal(fed.stats.totalFeeds, 1);
+  assert.equal(fed.tasks.progress.feed, 1);
+  const bathed = interact(fed, 'bath-bubble', now).state;
+  assert.equal(bathed.stats.totalBaths, 1);
+  assert.equal(bathed.tasks.progress.bath, 1);
+  assert.equal(bathed.stats.totalFeeds, 1);
+});
+
 test('健康过低会生病，醒着持续恶化', () => {
   const t0 = at(10);
   const H = 3_600_000;

@@ -140,22 +140,19 @@ function renderBanners(): void {
 
 function renderStatus(): void {
   const statusLine = $('status-line');
-  const boundary = new Date(care.lastSettledAt);
-  boundary.setMinutes(0, 0, 0);
-  const next = new Date(boundary.getTime() + 3_600_000);
   const rate = sleeping
-    ? '睡眠结算：饱食 −1.5 / 心情 +1 / 清洁 −0.5 / 精力 +12 / 健康 +1'
-    : '清醒结算：饱食 −4 / 心情 −2（饿时 −4）/ 清洁 −1.5 / 精力 −3';
+    ? '睡眠速率（每小时）：饱食 −1.5 / 心情 +1 / 清洁 −0.5 / 精力 +12 / 健康 +1'
+    : '清醒速率（每小时）：饱食 −4 / 心情 −2（饿时 −4）/ 清洁 −1.5 / 精力 −3';
   statusLine.replaceChildren();
   const first = el('div');
   first.append(
     el('b', undefined, sleeping ? '🌙 正在睡觉 ' : '☀️ 清醒中 '),
-    document.createTextNode(sleeping ? '（23:00–08:00 放缓消耗、精力回升）' : '（每小时结算一次）'),
+    document.createTextNode(sleeping ? '（消耗放缓，精力随时间持续回升，睡饱才醒）' : '（数值随时间连续变化）'),
   );
   const third = el('div');
   third.append(
-    document.createTextNode('下次结算 '),
-    el('b', undefined, `${String(next.getHours()).padStart(2, '0')}:00`),
+    document.createTextNode('结算节奏 '),
+    el('b', undefined, '随时间连续'),
     document.createTextNode(` · 今日亲密度 ${care.todayIntimacy}/60`),
   );
   statusLine.append(first, el('div', undefined, rate), third);

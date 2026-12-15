@@ -209,6 +209,8 @@ export const INITIAL = {
 
 export const MAX_LEVEL = 30;
 export const DAILY_INTIMACY_CAP = 60;
+/** 睡觉的精力回满线：睡到 100 才自动醒，不再中途停在 92 */
+export const SLEEP_FULL_ENERGY = 100;
 
 export const ITEMS: ItemSpec[] = [
   {
@@ -432,9 +434,9 @@ export function illnessName(state: CareState): string {
   return state.illness === 'none' ? '' : ILLNESS_INFO[state.illness].name;
 }
 
-/** 当前是不是在睡觉：手动睡到睡饱为止，否则按 23:00–08:00，且手动叫醒后 3 小时内不再自动睡 */
+/** 当前是不是在睡觉：手动睡到精力回满，否则按 23:00–08:00，且手动叫醒后 3 小时内不再自动睡 */
 export function isSleeping(state: CareState, now = Date.now()): boolean {
-  if (state.sleepMode === 'manual') return state.energy < 92;
+  if (state.sleepMode === 'manual') return state.energy < SLEEP_FULL_ENERGY;
   return isSleepHour(new Date(now).getHours()) && now >= state.awakeUntil;
 }
 
@@ -642,44 +644,48 @@ export function taskClaimed(state: CareState, task: TaskSpec): boolean {
   return state.tasks.claimed.includes(task.id);
 }
 
-function advanceHour(state: CareState, time: number): void {
+/**
+ * 按经过的 `hours` 小时结算一次。hours 可以是小数：
+ * 整点之间也连续推进，睡着时精力会随时间持续回升，而不是干等整点。
+ */
+function advanceHour(state: CareState, time: number, hours = 1): void {
   const hour = new Date(time).getHours();
-  const sleeping = state.sleepMode === 'manual' ? state.energy < 92 : isSleepHour(hour) && time >= state.awakeUntil;
+  const sleeping = state.sleepMode === 'manual' ? state.energy < SLEEP_FULL_ENERGY : isSleepHour(hour) && time >= state.awakeUntil;
   if (sleeping) {
-    state.satiety = clamp(state.satiety - 1.5);
-    state.mood = clamp(state.mood + 1);
-    state.cleanliness = clamp(state.cleanliness - 0.5);
-    state.energy = clamp(state.energy + 12);
-    state.health = clamp(state.health + 1);
+    state.satiety = clamp(state.satiety - 1.5 * hours);
+    state.mood = clamp(state.mood + 1 * hours);
+    state.cleanliness = clamp(state.cleanliness - 0.5 * hours);
+    state.energy = clamp(state.energy + 12 * hours);
+    state.health = clamp(state.health + 1 * hours);
   } else {
-    state.satiety = clamp(state.satiety - 4);
-    state.mood = clamp(state.mood - (state.satiety < 30 ? 4 : 2));
-    state.cleanliness = clamp(state.cleanliness - 1.5);
-    state.energy = clamp(state.energy - 3 * growthOf(state.level).energyFactor);
+    state.satiety = clamp(state.satiety - 4 * hours);
+    state.mood = clamp(state.mood - (state.satiety < 30 ? 4 : 2) * hours);
+    state.cleanliness = clamp(state.cleanliness - 1.5 * hours);
+    state.energy = clamp(state.energy - 3 * growthOf(state.level).energyFactor * hours);
   }
 
   let penalty = 0;
   if (state.satiety < 20) penalty += 2;
   if (state.cleanliness < 20) penalty += 1;
   if (state.energy < 10) penalty += 1;
-  state.health = clamp(state.health - Math.min(4, penalty));
+  state.health = clamp(state.health - Math.min(4, penalty) * hours);
 
   // 生病：醒着的时候健康掉得更快，心情也一直往下走；睡着则缓慢恢复
   if (state.illness !== 'none') {
     const severity = Math.max(1, state.illnessSeverity);
-    state.illnessHours += sleeping ? 0.5 : 1;
+    state.illnessHours += (sleeping ? 0.5 : 1) * hours;
     if (sleeping) {
-      state.health = clamp(state.health + 0.5);
+      state.health = clamp(state.health + 0.5 * hours);
     } else {
-      state.health = clamp(state.health - (1 + severity * 1.2));
-      state.mood = clamp(state.mood - 1);
+      state.health = clamp(state.health - (1 + severity * 1.2) * hours);
+      state.mood = clamp(state.mood - 1 * hours);
     }
     if (state.illnessHours >= 8 && severity < 2) state.illnessSeverity = 2;
     if (state.illnessHours >= 20 && severity < 3) state.illnessSeverity = 3;
   }
 
-  state.lowSatietyHours = state.satiety < 20 ? state.lowSatietyHours + 1 : 0;
-  state.lowEnergyHours = state.energy < 10 ? state.lowEnergyHours + 1 : 0;
+  state.lowSatietyHours = state.satiety < 20 ? state.lowSatietyHours + hours : 0;
+  state.lowEnergyHours = state.energy < 10 ? state.lowEnergyHours + hours : 0;
 
   // 每小时也开始发病，避免长时间离线后一次性结算漏掉“什么时候病的”
   if (state.illness === 'none') startIllnessIfNeeded(state, time);
@@ -768,7 +774,7 @@ function nextHourBoundary(time: number): number {
   return date.getTime() + 3_600_000;
 }
 
-/** 把状态结算到 now：逐小时推进，单次最多补 72 小时，避免长期关机后数值雪崩 */
+/** 把状态结算到 now：整点逐段推进，整点之间的零头按时间比例结算（数值随时间连续变化），单次最多补 72 小时 */
 export function settle(input: CareState, now = Date.now()): CareState {
   const state = clone(input);
   if (now <= state.lastSettledAt) {
@@ -779,21 +785,29 @@ export function settle(input: CareState, now = Date.now()): CareState {
   let cursor = state.lastSettledAt;
   const horizon = Math.min(now, state.lastSettledAt + 72 * 3_600_000);
   let hours = 0;
+  // 睡满就醒：手动模式下一旦精力回满立即切回 auto，避免下一段按“醒着消耗”倒扣
+  const wakeIfFull = (): void => {
+    if (state.sleepMode === 'manual' && state.energy >= SLEEP_FULL_ENERGY) {
+      state.sleepMode = 'auto';
+      pushDiary(state, now, '睡饱了，伸了个长长的懒腰。');
+    }
+  };
   while (hours < 72) {
     const boundary = nextHourBoundary(cursor);
     if (boundary > horizon) break;
-    advanceHour(state, cursor);
+    advanceHour(state, cursor, (boundary - cursor) / 3_600_000);
+    wakeIfFull();
     cursor = boundary;
     hours += 1;
+  }
+  if (horizon > cursor) {
+    advanceHour(state, cursor, (horizon - cursor) / 3_600_000);
+    wakeIfFull();
   }
 
   completeActivity(state, now);
   rolloverTasks(state, now);
   updateIllness(state, now);
-  if (state.sleepMode === 'manual' && state.energy >= 92) {
-    state.sleepMode = 'auto';
-    pushDiary(state, now, '睡饱了，伸了个长长的懒腰。');
-  }
   state.lastSettledAt = now;
   return state;
 }
@@ -849,6 +863,8 @@ export function interact(state: CareState, id: InteractionId, now = Date.now()):
     const item = ITEMS.find((entry) => entry.id === (hasKrill ? 'krill' : 'tonic'))!;
     if (hasKrill) next.inventory.krill = (next.inventory.krill ?? 0) - 1;
     applyItemEffect(next, item);
+    next.stats.totalFeeds += 1;
+    countTask(next, 'feed');
     const gained = addIntimacy(next, 2, now);
     const exp = addExp(next, item.exp);
     Object.assign(next, exp.state);
@@ -861,6 +877,8 @@ export function interact(state: CareState, id: InteractionId, now = Date.now()):
     if (hasSoap) next.inventory.soap = (next.inventory.soap ?? 0) - 1;
     next.cleanliness = clamp(next.cleanliness + (hasSoap ? 35 : 10));
     next.mood = clamp(next.mood + (hasSoap ? 5 : 1));
+    next.stats.totalBaths += 1;
+    countTask(next, 'bath');
     const gained = addIntimacy(next, 1, now);
     const exp = addExp(next, hasSoap ? 12 : 4);
     Object.assign(next, exp.state);
