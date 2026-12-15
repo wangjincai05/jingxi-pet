@@ -4,5 +4,7 @@ release/
 qa/
 .tmp-qa/
 .archive/
+.screenshots/
+.trae/
 tmp-*
 *.log

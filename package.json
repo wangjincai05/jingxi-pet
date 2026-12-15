@@ -4,6 +4,11 @@
   "productName": "鲸汐桌宠",
   "description": "原创桌面宠物 · 完全离线运行",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wangjincai05/jingxi-pet.git"
+  },
   "main": "app/main.js",
   "engines": {
     "node": ">=20"
