@@ -1,3 +1,17 @@
+SCOPE NOTICE — ART ASSETS
+=========================
+Applies to: all original art assets in this repository, i.e. everything
+under `src/assets/` (character illustrations, sprites, tray icon, and the
+asset-processing report).
+
+Does NOT apply to source code, which is licensed under the MIT License
+(see the LICENSE file at the repository root).
+
+Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)
+full legal code follows, verbatim.
+
+=======================================================================
+
 Attribution-NonCommercial 4.0 International
 
 =======================================================================

@@ -12,13 +12,6 @@ furnished to do so, subject to the following conditions:
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
 
-Source code in this repository (including `src/`, `tests/`, `tools/`,
-`build.mjs`, and configuration files) is licensed under the MIT License above.
-
-Original art assets under `src/assets/` (character illustrations, sprites,
-icons) are NOT covered by the MIT License. They are licensed under
-CC BY-NC 4.0 — see LICENSE-ASSETS.txt and the License section in README.md.
-
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
