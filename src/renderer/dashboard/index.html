@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>鲸汐的小屋</title>
+    <link rel="stylesheet" href="./index.css" />
+  </head>
+  <body>
+    <div id="dashboard">
+      <div class="card shell">
+        <button class="close-btn" id="close-btn" type="button" aria-label="收起小屋">×</button>
+        <header class="pet-header">
+          <div class="avatar-wrap">
+            <img class="pet-avatar" id="pet-avatar" alt="鲸汐头像" />
+            <span class="avatar-badge" id="avatar-badge" hidden></span>
+          </div>
+          <div class="pet-identity">
+            <h1 id="pet-name">鲸汐</h1>
+            <p class="pet-line" id="pet-line">深海来的鲸灵少女</p>
+            <div class="badges">
+              <span class="badge badge-level" id="level-label">Lv.1</span>
+              <span class="badge badge-growth" id="growth-label">🐳 萝莉 · 小汐</span>
+              <span class="badge badge-stage" id="stage-label">🌊 初识</span>
+              <span class="badge badge-sleep" id="sleep-badge" hidden>🌙 睡眠中</span>
+            </div>
+          </div>
+        </header>
+
+        <div class="exp-row">
+          <div class="exp-bar"><div class="exp-fill" id="exp-fill"></div></div>
+          <div class="exp-text" id="exp-text">0 / 100 经验</div>
+        </div>
+
+        <div class="chip-row">
+          <div class="chip"><span>🐚</span><b id="coins">100</b><i>贝壳币</i></div>
+          <div class="chip"><span>💙</span><b id="intimacy">0</b><i>亲密度</i></div>
+          <div class="chip"><span>🎯</span><b id="today-interactions">0</b><i>今日互动</i></div>
+        </div>
+
+        <div class="vitals" id="vitals"></div>
+
+        <div class="banner" id="activity-banner" hidden></div>
+        <div class="banner banner-ill" id="illness" hidden></div>
+
+        <nav class="tabs" id="tabs">
+          <button class="tab active" type="button" data-tab="care"><span class="tab-ico">🫧</span>照料</button>
+          <button class="tab" type="button" data-tab="clinic"><span class="tab-ico">🏥</span>诊所</button>
+          <button class="tab" type="button" data-tab="work"><span class="tab-ico">🐚</span>打工学习</button>
+          <button class="tab" type="button" data-tab="shop"><span class="tab-ico">🛒</span>商店</button>
+          <button class="tab" type="button" data-tab="bag"><span class="tab-ico">🎒</span>背包</button>
+          <button class="tab" type="button" data-tab="tasks"><span class="tab-ico">📋</span>任务</button>
+          <button class="tab" type="button" data-tab="game"><span class="tab-ico">🎮</span>泡泡</button>
+          <button class="tab" type="button" data-tab="remind"><span class="tab-ico">⏰</span>提醒</button>
+          <button class="tab" type="button" data-tab="settings"><span class="tab-ico">⚙️</span>设置</button>
+        </nav>
+
+        <div class="content-scroll">
+          <section class="panel active" id="panel-care">
+            <div class="status-line" id="status-line"></div>
+            <div class="growth-card" id="growth-card"></div>
+            <h2 class="section-title">✨ 现在可以做的</h2>
+            <div class="interactions" id="interactions-list"></div>
+            <h2 class="section-title">🫧 小屋日记</h2>
+            <ul class="diary" id="diary-list"></ul>
+          </section>
+
+          <section class="panel" id="panel-clinic">
+            <div class="clinic-card" id="clinic-now"></div>
+            <div class="interactions" id="clinic-actions"></div>
+            <h2 class="section-title">📜 就诊记录</h2>
+            <div class="list" id="clinic-log"></div>
+            <p class="hint">轻度小病养回来会自己好；严重了必须吃药或住院。药不对症会加重病情。</p>
+          </section>
+
+          <section class="panel" id="panel-shop">
+            <h2 class="section-title">🛒 深海小店 · 补给</h2>
+            <div class="grid" id="shop-items"></div>
+            <h2 class="section-title">🎀 深海小店 · 装扮</h2>
+            <div class="grid" id="shop-cosmetics"></div>
+          </section>
+
+          <section class="panel" id="panel-bag">
+            <h2 class="section-title">🎒 补给</h2>
+            <div class="list" id="bag-items"></div>
+            <h2 class="section-title">👗 衣柜</h2>
+            <div class="list" id="bag-cosmetics"></div>
+          </section>
+
+          <section class="panel" id="panel-work">
+            <div class="status-line" id="work-status"></div>
+            <h2 class="section-title">🐚 打工</h2>
+            <div class="list" id="job-list"></div>
+            <h2 class="section-title">📖 学习</h2>
+            <div class="list" id="lesson-list"></div>
+            <p class="hint" id="work-hint">打工换贝壳币，上课换经验；两者都消耗精力，睡觉能补回来。</p>
+          </section>
+
+          <section class="panel" id="panel-tasks">
+            <h2 class="section-title">📋 今日任务</h2>
+            <div class="list" id="task-list"></div>
+            <p class="hint">每天 0 点重置，每个任务当天只能领一次奖励。</p>
+          </section>
+
+          <section class="panel" id="panel-game">
+            <h2 class="section-title">🫧 接泡泡</h2>
+            <p class="hint">20 秒内点掉浮起来的泡泡，每个 1 枚贝壳币，15 个以上有额外奖励。</p>
+            <div class="game-head">
+              <span>得分 <b id="game-score">0</b></span>
+              <span>剩余 <b id="game-time">20</b>s</span>
+              <span>最好 <b id="game-best">0</b></span>
+            </div>
+            <div class="game-area" id="game-area">
+              <button class="game-start" id="game-start" type="button">开始玩</button>
+            </div>
+          </section>
+
+          <section class="panel" id="panel-remind">
+            <h2 class="section-title">⏰ 定时照看</h2>
+            <div class="list" id="preset-list"></div>
+            <h2 class="section-title">📌 我自己的提醒</h2>
+            <div class="remind-form">
+              <input id="custom-text" type="text" maxlength="40" placeholder="要提醒什么？" />
+              <input id="custom-minutes" type="number" min="1" max="1440" value="30" />
+              <button id="custom-add" type="button">分钟后提醒</button>
+            </div>
+            <div class="list" id="own-reminders"></div>
+            <p class="hint" id="remind-hint">提醒由桌宠本体负责弹出，关掉小屋也会按时出现。</p>
+          </section>
+
+          <section class="panel" id="panel-settings">
+            <h2 class="section-title">⚙️ 桌宠设置</h2>
+            <div class="setting-item">
+              <div>
+                <div class="setting-label">置顶显示</div>
+                <div class="setting-desc">桌宠窗口始终在最前面</div>
+              </div>
+              <div class="toggle active" id="toggle-always-on-top" role="switch" aria-checked="true"></div>
+            </div>
+            <div class="setting-item">
+              <div>
+                <div class="setting-label">鼠标穿透</div>
+                <div class="setting-desc">点击穿透到后面的窗口</div>
+              </div>
+              <div class="toggle" id="toggle-click-through" role="switch" aria-checked="false"></div>
+            </div>
+            <div class="setting-item">
+              <div>
+                <div class="setting-label">桌宠大小</div>
+                <div class="setting-desc">迷你 / 小 / 标准 / 大</div>
+              </div>
+              <div class="size-selector" id="size-selector">
+                <button class="size-btn" type="button" data-scale="0.65">迷你</button>
+                <button class="size-btn active" type="button" data-scale="0.8">小</button>
+                <button class="size-btn" type="button" data-scale="1">标准</button>
+                <button class="size-btn" type="button" data-scale="1.2">大</button>
+              </div>
+            </div>
+            <h2 class="section-title">🧾 存档</h2>
+            <div class="list" id="save-info"></div>
+            <button class="danger-btn" id="reset-save" type="button">从头养一只</button>
+            <p class="hint">存档保存在本机，离线可用；重置会清空等级、贝壳币与装扮。</p>
+          </section>
+        </div>
+      </div>
+    </div>
+    <script src="./index.js"></script>
+  </body>
+</html>

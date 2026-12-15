@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>鲸汐</title>
+    <link rel="stylesheet" href="./index.css" />
+  </head>
+  <body>
+    <div id="pet-container">
+      <div id="pet-shadow"></div>
+      <div id="pet-float">
+        <div id="pet-stage">
+          <canvas id="pet-canvas" width="512" height="512" aria-label="鲸汐"></canvas>
+        </div>
+      </div>
+      <span id="cosmetic" hidden></span>
+      <span id="zzz" hidden>z z</span>
+      <div id="feedback-bubble"></div>
+    </div>
+    <script src="./index.js"></script>
+  </body>
+</html>

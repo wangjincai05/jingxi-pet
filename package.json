@@ -1,0 +1,29 @@
+{
+  "name": "jingxi-pet",
+  "version": "0.6.0",
+  "productName": "鲸汐桌宠",
+  "description": "原创桌面宠物 · 完全离线运行",
+  "private": true,
+  "main": "app/main.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs && electron app",
+    "start": "electron app",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test tests/unit/care.test.ts",
+    "format": "prettier --write \"src/**/*.{ts,css,html}\" \"tests/**/*.ts\" \"tools/*.ts\" build.mjs",
+    "package:win": "node build.mjs --package"
+  },
+  "devDependencies": {
+    "electron": "^37.10.3",
+    "esbuild": "^0.28.1",
+    "prettier": "^3.9.6",
+    "resedit": "^2.0.3",
+    "sharp": "^0.34.5",
+    "tsx": "^4.23.1",
+    "typescript": "^5.9.3"
+  }
+}

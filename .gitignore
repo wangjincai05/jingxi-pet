@@ -1,0 +1,8 @@
+node_modules/
+app/
+release/
+qa/
+.tmp-qa/
+.archive/
+tmp-*
+*.log

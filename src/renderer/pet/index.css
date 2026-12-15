@@ -1,0 +1,242 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#pet-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  cursor: default;
+}
+
+/* 浮动与呼吸合并在同一层：少一层合成，鼠标划过时不再整窗重绘 */
+#pet-float {
+  width: 100%;
+  height: 75.8%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform: translateZ(0);
+}
+
+#pet-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: bottom center;
+  backface-visibility: hidden;
+  will-change: transform;
+  animation: bob var(--bob-dur, 5.8s) cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* 三种形态的呼吸节奏：萝莉快一点，御姐慢一点 */
+#pet-container[data-stage='loli'] {
+  --bob-dur: 4.6s;
+}
+
+#pet-container[data-stage='lady'] {
+  --bob-dur: 6.6s;
+}
+
+@keyframes bob {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  25% {
+    transform: translate3d(0, -1.6px, 0) scale(1.004, 1.007);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) scale(1.008, 1.014);
+  }
+  75% {
+    transform: translate3d(0, -1.6px, 0) scale(1.004, 1.007);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+/* 静态投影：一次绘制，不随换帧重算 */
+#pet-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 1.5%;
+  width: 54%;
+  height: 7%;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, rgba(18, 50, 92, 0.22) 0%, rgba(18, 50, 92, 0.1) 45%, rgba(18, 50, 92, 0) 72%);
+  pointer-events: none;
+}
+
+/* 单块 canvas 承载全部帧，换帧在同一帧内画完，屏幕不会出现半透明空档 */
+#pet-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 睡觉时呼吸放慢、整体压暗一点（用 opacity 代替 filter，省一次全图重绘），并浮出 z z */
+.sleeping #pet-stage {
+  animation-duration: calc(var(--bob-dur, 5.8s) * 1.28);
+  opacity: 0.94;
+}
+
+/* 萝莉/御姐形态没有动作帧，互动时立绘轻轻一跳做反馈（只动 transform） */
+.hop #pet-stage {
+  animation: hop 0.62s cubic-bezier(0.3, 0, 0.4, 1) 2;
+}
+
+@keyframes hop {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  35% {
+    transform: translate3d(0, -7px, 0) scale(0.985, 1.02);
+  }
+  70% {
+    transform: translate3d(0, 0, 0) scale(1.015, 0.985);
+  }
+}
+
+/* 刚长成新形态：放大回弹一下 + 一圈光晕，纯 transform / opacity */
+.grow-flash #pet-stage {
+  animation: grow-pop 1.5s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@keyframes grow-pop {
+  0% {
+    transform: scale(0.82, 1.06);
+    opacity: 0.35;
+  }
+  45% {
+    transform: scale(1.04, 0.98);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1, 1);
+    opacity: 1;
+  }
+}
+
+.grow-flash::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 4%;
+  width: 120%;
+  height: 90%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 70%, rgba(120, 200, 255, 0.55) 0%, rgba(120, 200, 255, 0) 62%);
+  animation: grow-glow 1.5s ease-out 1 forwards;
+  pointer-events: none;
+}
+
+@keyframes grow-glow {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.6);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.15);
+  }
+}
+
+/* 生病：呼吸更慢、身体轻轻打摆；只动 transform，不换图也不重绘像素 */
+.sick #pet-stage {
+  animation-duration: 7.2s;
+  opacity: 0.97;
+}
+
+.sick #pet-float {
+  animation: sway 5.6s ease-in-out infinite;
+}
+
+@keyframes sway {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-0.28deg);
+  }
+  50% {
+    transform: translate3d(0, 1.2px, 0) rotate(0.28deg);
+  }
+}
+
+#zzz {
+  position: absolute;
+  right: 20%;
+  top: 28%;
+  font-size: 13px;
+  letter-spacing: 2px;
+  color: #6b8aae;
+  opacity: 0.85;
+  animation: zzz 3.2s ease-in-out infinite;
+}
+
+@keyframes zzz {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translateY(-6px);
+    opacity: 0.9;
+  }
+}
+
+#cosmetic {
+  position: absolute;
+  right: 27%;
+  top: 43%;
+  font-size: 15px;
+  filter: drop-shadow(0 2px 4px rgba(18, 50, 92, 0.25));
+}
+
+#feedback-bubble {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  max-width: 96%;
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #12325c;
+  box-shadow: 0 6px 16px rgba(18, 50, 92, 0.18);
+  opacity: 0;
+  transition:
+    opacity 0.22s ease,
+    transform 0.22s ease;
+  pointer-events: none;
+  text-align: center;
+}
+
+#feedback-bubble.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(-4px);
+}
