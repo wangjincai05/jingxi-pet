@@ -4,8 +4,11 @@ import {
   addIntimacy,
   buyItem,
   checkGrowth,
+  claimTask,
   createState,
   expToNext,
+  finishGame,
+  GAME_MAX_SCORE,
   GROWTH,
   growthOf,
   hospitalize,
@@ -16,6 +19,7 @@ import {
   settle,
   startJob,
   startSleep,
+  TASKS,
   useItem,
   interact,
   visitDoctor,
@@ -260,4 +264,83 @@ test('病重或睡着时不能打工，药可以买', () => {
   const bought = buyItem({ ...createState(t0), coins: 100 }, 'cold-med');
   assert.equal(bought.ok, true);
   assert.equal(bought.state.inventory['cold-med'], 1);
+});
+
+test('单跳损耗小于显示精度也要累积（回归：零头被四舍五入吃掉）', () => {
+  const t0 = at(10);
+  const after = settle(createState(t0), t0 + 30_000); // 清醒 30 秒，饱食掉 4/h → 0.033
+  assert.notEqual(after.satiety, 80);
+  assert.ok(after.satiety < 80 && after.satiety > 79.9, `30 秒后饱食应略低于 80，实际 ${after.satiety}`);
+});
+
+test('每 30 秒一跳连续跑 8 小时，与一次性结算等价（回归：常驻时数值全程不动）', () => {
+  const start = at(10);
+  const oneShot = settle(createState(start), start + 8 * 3_600_000);
+
+  let ticked = createState(start);
+  for (let i = 1; i <= 8 * 120; i += 1) {
+    ticked = settle(ticked, start + i * 30_000);
+  }
+
+  for (const key of ['satiety', 'mood', 'cleanliness', 'energy', 'health'] as const) {
+    assert.ok(Math.abs(ticked[key] - oneShot[key]) < 0.1, `${key}：逐跳 ${ticked[key]} vs 一次性 ${oneShot[key]}`);
+  }
+  assert.ok(ticked.satiety < 79, `8 小时后饱食应明显下降，实际还在 ${ticked.satiety}`);
+  assert.ok(ticked.energy < 80, `8 小时后精力应明显下降，实际还在 ${ticked.energy}`);
+});
+
+test('见面礼由结算发：常驻跨天也能每天拿到，且一天只发一次', () => {
+  const day1 = new Date(2026, 11, 14, 9, 0, 0, 0).getTime();
+  const day2 = new Date(2026, 11, 15, 9, 0, 0, 0).getTime();
+  const fresh = { ...createState(day1), coins: 100 };
+
+  const first = settle(fresh, day1 + 60_000);
+  assert.equal(first.coins, 100, '同一天不该重复发见面礼');
+
+  const crossed = settle(first, day2);
+  assert.equal(crossed.coins, 120, '跨天应补 20 枚见面礼');
+  assert.equal(crossed.lastLoginDate, localDateKey(day2));
+
+  const again = settle(crossed, day2 + 60_000);
+  assert.equal(again.coins, 120, '同一天再结算不该重复发');
+});
+
+test('跨零点先结算再领任务：昨天的进度不能当今天的领', () => {
+  const lateNight = new Date(2026, 11, 14, 23, 59, 0, 0).getTime();
+  const afterMidnight = new Date(2026, 11, 15, 0, 1, 0, 0).getTime();
+  const seeded: CareState = {
+    ...createState(lateNight),
+    tasks: { date: '2026-12-14', progress: { pet: 3 }, claimed: [] },
+    lastSettledAt: lateNight,
+  };
+  const claimed = claimTask(seeded, TASKS.find((task) => task.id === 'pet3')!.id, afterMidnight);
+  assert.equal(claimed.ok, false);
+  assert.equal(claimed.state.tasks.date, '2026-12-15');
+});
+
+test('泡泡：睡着不能玩，分数有上限，NaN 不会把贝壳币写成 null', () => {
+  const t0 = at(10);
+  const asleep = startSleep({ ...createState(t0), energy: 20 }, t0);
+  assert.equal(finishGame({ ...asleep.state, lastSettledAt: t0 }, 30, t0 + 60_000).ok, false);
+
+  const lucky = finishGame(createState(t0), 99999, t0 + 60_000);
+  assert.equal(lucky.ok, true);
+  assert.equal(lucky.state.stats.bestScore, GAME_MAX_SCORE);
+
+  const nan = finishGame(createState(t0), Number.NaN, t0 + 60_000);
+  assert.equal(nan.ok, true);
+  assert.equal(nan.coins, 0);
+  assert.ok(Number.isFinite(nan.state.coins));
+});
+
+test('精力满时哄睡会被拒绝，不会凭空多一条睡饱了', () => {
+  const t0 = at(10);
+  const full: CareState = { ...createState(t0), energy: 100 };
+  const refused = startSleep(full, t0);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.state.sleepMode, 'auto');
+  assert.ok(!refused.state.diary.some((line) => line.includes('睡饱了')));
+
+  const tired = startSleep({ ...createState(t0), energy: 40 }, t0);
+  assert.equal(tired.ok, true);
 });

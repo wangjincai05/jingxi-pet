@@ -388,9 +388,15 @@ export function stageOf(intimacy: number): { label: string; emoji: string } {
   return { label: stage.label, emoji: stage.emoji };
 }
 
+/**
+ * 五维统一裁到 0–100。
+ * 这里必须保留 4 位小数：结算每 30 秒推进一次，单跳损耗只有千分之几（饱食 4/h → 0.033/跳），
+ * 按 1 位小数取整会把每一跳的零头四舍五入掉，常驻时五个数值就再也不动了。
+ * 界面显示统一自己取整，存档里的长小数没有副作用。
+ */
 function clamp(value: number): number {
   if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, Math.round(value * 10) / 10));
+  return Math.max(0, Math.min(100, Math.round(value * 10000) / 10000));
 }
 
 /** 病情档案：名字、对应药、不同严重度下的症状描述（未诊断时只给症状，不给病名） */
@@ -625,7 +631,10 @@ export function checkGrowth(input: CareState, now = Date.now()): { state: CareSt
 }
 
 export function addCoins(state: CareState, amount: number): void {
-  state.coins = Math.max(0, state.coins + amount);
+  // 金额必须收口：IPC 进来的 score 一旦是 NaN/Infinity，会把 coins 写成 null 并污染后续所有判断
+  const delta = Number.isFinite(amount) ? amount : 0;
+  const base = Number.isFinite(state.coins) ? state.coins : 0;
+  state.coins = Math.max(0, Math.round(base + delta));
 }
 
 export function countTask(state: CareState, key: string, amount = 1): void {
@@ -808,25 +817,28 @@ export function settle(input: CareState, now = Date.now()): CareState {
   completeActivity(state, now);
   rolloverTasks(state, now);
   updateIllness(state, now);
+  // 跨天了就补见面礼：应用常驻好几天也能每天拿到，不再只在启动时结一次
+  giveLoginBonus(state, now);
   state.lastSettledAt = now;
   return state;
 }
 
-/** 每天首次打开小屋：贝壳币见面礼 + 每周首次亲密度加成 */
-export function applyLoginBonus(state: CareState, now = Date.now()): CareState {
-  const next = clone(state);
+/**
+ * 每天首次（跨天或启动）发见面礼：贝壳币 + 每周首次亲密度加成。
+ * 同一日期重复调用是空操作，所以启动和运行时结算都可以放心调用。
+ */
+function giveLoginBonus(state: CareState, now: number): void {
   const today = localDateKey(now);
-  if (next.lastLoginDate === today) return next;
-  next.lastLoginDate = today;
-  addCoins(next, 20);
-  pushDiary(next, now, '今天也见到你了，收下 20 枚见面贝壳币。');
+  if (state.lastLoginDate === today) return;
+  state.lastLoginDate = today;
+  addCoins(state, 20);
+  pushDiary(state, now, '今天也见到你了，收下 20 枚见面贝壳币。');
   const week = weekKey(now);
-  if (next.lastBonusWeek !== week) {
-    next.lastBonusWeek = week;
-    addIntimacy(next, 5, now);
-    pushDiary(next, now, '新的一周，亲密度 +5。');
+  if (state.lastBonusWeek !== week) {
+    state.lastBonusWeek = week;
+    addIntimacy(state, 5, now);
+    pushDiary(state, now, '新的一周，亲密度 +5。');
   }
-  return next;
 }
 
 export type InteractionId = 'pet-head' | 'feed-krill' | 'bath-bubble';
@@ -978,6 +990,8 @@ export function startSleep(state: CareState, now = Date.now()): { state: CareSta
   const next = settle(state, now);
   if (isSleeping(next, now)) return { state: next, ok: false, message: '她已经睡着了，别吵。' };
   if (next.activity) return { state: next, ok: false, message: '手上的活还没干完，等一下再睡。' };
+  // 精力已经满了还硬哄她睡，下一次结算就会立刻“睡饱了醒”，凭空多一条日记
+  if (next.energy >= SLEEP_FULL_ENERGY) return { state: next, ok: false, message: '她精神得很，现在根本不想睡。' };
   next.sleepMode = 'manual';
   next.awakeUntil = 0;
   pushDiary(next, now, '自己钻进被窝，说睡一会儿再起来。');
@@ -1119,8 +1133,9 @@ export function startJob(state: CareState, spec: JobSpec, now = Date.now()): { s
   return { state: next, ok: true, message: `${spec.minutes} 分钟后回来收结果。` };
 }
 
-export function claimTask(state: CareState, taskId: string): { state: CareState; ok: boolean; message: string } {
-  const next = clone(state);
+export function claimTask(state: CareState, taskId: string, now = Date.now()): { state: CareState; ok: boolean; message: string } {
+  // 领取前先结算：否则跨过零点还没结算时，会把昨天的任务当成今天的领掉
+  const next = settle(state, now);
   const task = TASKS.find((entry) => entry.id === taskId);
   if (!task) return { state: next, ok: false, message: '没有这个任务。' };
   if (!taskDone(next, task)) return { state: next, ok: false, message: '还没完成。' };
@@ -1136,19 +1151,29 @@ export function claimTask(state: CareState, taskId: string): { state: CareState;
   };
 }
 
+/** 泡泡小游戏单局封顶，防止渲染进程传来离谱分数 */
+export const GAME_MAX_SCORE = 500;
+
 export function finishGame(
   state: CareState,
   score: number,
   now = Date.now(),
-): { state: CareState; coins: number; message: string; levelsGained: number } {
+): { state: CareState; ok: boolean; coins: number; message: string; levelsGained: number } {
   const next = settle(state, now);
-  const coins = score + (score >= 15 ? 10 : 0);
+  if (isSleeping(next, now)) {
+    return { state: next, ok: false, coins: 0, message: '她睡着了，泡泡等醒了再玩。', levelsGained: 0 };
+  }
+  if (next.illness !== 'none' && next.illnessSeverity >= 2) {
+    return { state: next, ok: false, coins: 0, message: '病成这样还接泡泡，先去看医生吧。', levelsGained: 0 };
+  }
+  const safe = Math.max(0, Math.min(GAME_MAX_SCORE, Math.floor(Number.isFinite(score) ? score : 0)));
+  const coins = safe + (safe >= 15 ? 10 : 0);
   addCoins(next, coins);
-  const exp = addExp(next, 5 + Math.floor(score / 5));
+  const exp = addExp(next, 5 + Math.floor(safe / 5));
   Object.assign(next, exp.state);
   next.stats.gamesPlayed += 1;
-  next.stats.bestScore = Math.max(next.stats.bestScore, score);
+  next.stats.bestScore = Math.max(next.stats.bestScore, safe);
   countTask(next, 'game');
-  pushDiary(next, now, `接住 ${score} 个泡泡，换到 ${coins} 枚贝壳币。`);
-  return { state: next, coins, message: `接住 ${score} 个泡泡，+${coins} 贝壳币`, levelsGained: exp.gained };
+  pushDiary(next, now, `接住 ${safe} 个泡泡，换到 ${coins} 枚贝壳币。`);
+  return { state: next, ok: true, coins, message: `接住 ${safe} 个泡泡，+${coins} 贝壳币`, levelsGained: exp.gained };
 }

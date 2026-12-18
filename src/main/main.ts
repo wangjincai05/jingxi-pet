@@ -3,7 +3,6 @@ import type { MenuItemConstructorOptions } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  applyLoginBonus,
   buyCosmetic,
   buyItem,
   checkGrowth,
@@ -28,6 +27,8 @@ import {
   type CareState,
   type InteractionId,
 } from './care';
+import { currentSlotHits, PRESETS } from './reminders';
+import type { PetHitMask } from '../shared/api';
 
 const BASE_SIZE = 220;
 const SIZES = [0.65, 0.8, 1, 1.2];
@@ -65,61 +66,20 @@ interface ReminderStore {
   custom: CustomReminder[];
 }
 
-interface Preset {
-  id: string;
-  name: string;
-  emoji: string;
-  lines: string[];
-  slots?: Array<{ hour: number; minute: number }>;
-  every?: { startHour: number; endHour: number; everyMinutes: number };
-}
-
-const PRESETS: Preset[] = [
-  {
-    id: 'water',
-    name: '喝水提醒',
-    emoji: '💧',
-    lines: ['该喝水啦，杯子就在手边。', '鲸鱼每天要喝很多水的。', '一口水，换一颗清醒的脑子。'],
-    every: { startHour: 9, endHour: 21, everyMinutes: 60 },
-  },
-  {
-    id: 'sit',
-    name: '久坐提醒',
-    emoji: '🪑',
-    lines: ['站起来伸个懒腰吧，尾巴也酸了。', '离开椅子两分钟，看看窗外。'],
-    every: { startHour: 9, endHour: 21, everyMinutes: 45 },
-  },
-  {
-    id: 'meal',
-    name: '吃饭提醒',
-    emoji: '🍚',
-    lines: ['到饭点了，别只吃零食。', '晚饭时间，热一点的东西更好。'],
-    slots: [
-      { hour: 12, minute: 0 },
-      { hour: 18, minute: 0 },
-    ],
-  },
-  {
-    id: 'sleep',
-    name: '睡觉提醒',
-    emoji: '🌙',
-    lines: ['23 点我要睡了，你也早点休息。', '关掉屏幕，明天再战。'],
-    slots: [{ hour: 22, minute: 50 }],
-  },
-  {
-    id: 'study',
-    name: '学习提醒',
-    emoji: '📖',
-    lines: ['一起念 20 分钟星图课？', '今天的课还没上呢。'],
-    slots: [{ hour: 20, minute: 0 }],
-  },
-];
-
 let petWindow: BrowserWindow | null = null;
 let dashboardWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 let movePersistTimer: ReturnType<typeof setTimeout> | null = null;
+/** 上次把 care-state.json 落盘的时刻：连续结算的零头不写盘，最多每 PERSIST_INTERVAL_MS 落一次 */
+let lastPersistAt = Date.now();
+const PERSIST_INTERVAL_MS = 60_000;
+/** 桌宠立绘命中图（渲染进程算好报上来）与当前鼠标穿透状态 */
+let petHitMask: PetHitMask | null = null;
+let petIgnoring = false;
+let petHitTimer: ReturnType<typeof setInterval> | null = null;
+/** 命中判定轮询间隔：既要跟手，又不想每秒几十次唤醒 */
+const PET_HIT_INTERVAL_MS = 80;
 
 const userDataDir = app.getPath('userData');
 mkdirSync(userDataDir, { recursive: true });
@@ -247,6 +207,7 @@ function broadcast(): void {
 function commitState(next: CareState): CareState {
   const checked = checkGrowth(next, Date.now());
   careState = checked.state;
+  lastPersistAt = Date.now();
   persistAll();
   broadcast();
   if (checked.grown) {
@@ -303,7 +264,7 @@ function createPetWindow(): void {
     },
   });
   petWindow.setAlwaysOnTop(settings.alwaysOnTop, 'screen-saver');
-  petWindow.setIgnoreMouseEvents(settings.clickThrough, { forward: true });
+  applyPetHitTest();
   attachRendererLog(petWindow, 'pet');
   void petWindow.loadFile(path.join(__dirname, 'renderers/pet/index.html'));
   petWindow.on('moved', () => {
@@ -577,7 +538,7 @@ function updateSettings(patch: Partial<Settings>): Settings {
   writeJson(settingsPath, settings);
   if (petWindow) {
     petWindow.setAlwaysOnTop(settings.alwaysOnTop, 'screen-saver');
-    petWindow.setIgnoreMouseEvents(settings.clickThrough, { forward: true });
+    applyPetHitTest();
     const box = petWindowSize();
     const bounds = petWindow.getBounds();
     // 换大小时以“底边中心”为锚点，桌宠脚底不会跟着窗口左上角跑掉
@@ -599,34 +560,23 @@ function createTray(): void {
 }
 
 // ---------- 提醒 ----------
-function currentSlotHits(now: Date): Array<{ preset: Preset; stamp: number }> {
-  const hits: Array<{ preset: Preset; stamp: number }> = [];
-  for (const preset of PRESETS) {
-    if (!reminders.enabled[preset.id]) continue;
-    if (preset.every) {
-      const { startHour, endHour, everyMinutes } = preset.every;
-      const hour = now.getHours();
-      const minute = now.getMinutes();
-      if (hour < startHour || hour >= endHour) continue;
-      if (minute % everyMinutes !== 0) continue;
-      const stamp = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute).getTime();
-      hits.push({ preset, stamp });
-    } else {
-      for (const slot of preset.slots ?? []) {
-        if (now.getHours() === slot.hour && now.getMinutes() === slot.minute) {
-          const stamp = new Date(now.getFullYear(), now.getMonth(), now.getDate(), slot.hour, slot.minute).getTime();
-          hits.push({ preset, stamp });
-        }
-      }
-    }
+/** 从去重记录里取该预设最近一次触发的分钟起点，用来算「距离上次是否满 N 分钟」 */
+function lastFireStamp(presetId: string): number {
+  let last = 0;
+  const prefix = `${presetId}:`;
+  for (const key of Object.keys(reminders.fired)) {
+    if (!key.startsWith(prefix)) continue;
+    const stamp = Number(key.slice(prefix.length));
+    if (Number.isFinite(stamp) && stamp > last) last = stamp;
   }
-  return hits;
+  return last;
 }
 
 function tickReminders(): void {
   const now = new Date();
   let dirty = false;
-  for (const hit of currentSlotHits(now)) {
+  const hits = currentSlotHits(now, (presetId) => Boolean(reminders.enabled[presetId]), lastFireStamp);
+  for (const hit of hits) {
     const key = `${hit.preset.id}:${hit.stamp}`;
     if (reminders.fired[key]) continue;
     reminders.fired[key] = true;
@@ -683,20 +633,54 @@ function remindersSnapshot(): unknown {
 }
 
 // ---------- 结算 ----------
-/** 比较时剔除结算游标：settle 每次都会把它推到 now，否则每 30 秒都会判定成“有变化” */
-function withoutSettleTime(state: CareState): string {
-  const { lastSettledAt: _ignored, ...rest } = state;
+/**
+ * 连续结算里每 30 秒都在动的五个数值：只有界面上显示的整数变了才需要刷新界面。
+ * 界面统一 Math.round，所以这条比较不会因为小数抖动反复触发。
+ */
+function vitalsKey(state: CareState): string {
+  return [state.satiety, state.mood, state.cleanliness, state.energy, state.health].map((value) => Math.round(value)).join(',');
+}
+
+/**
+ * 除五维零头与计时器以外的状态指纹。
+ * 任何一项变了都说明「发生了事件」（打工结算完、生病、跨天重置、换形态……），必须立刻落盘 + 广播。
+ */
+function eventKey(state: CareState): string {
+  const {
+    lastSettledAt: _cursor,
+    illnessHours: _illnessHours,
+    lowSatietyHours: _lowSatiety,
+    lowEnergyHours: _lowEnergy,
+    satiety: _satiety,
+    mood: _mood,
+    cleanliness: _cleanliness,
+    energy: _energy,
+    health: _health,
+    ...rest
+  } = state;
   return JSON.stringify(rest);
 }
 
 function settleTick(): void {
-  const next = settle(careState, Date.now());
-  if (withoutSettleTime(next) !== withoutSettleTime(careState)) {
-    commitState(next);
+  const beforeEvents = eventKey(careState);
+  const beforeVitals = vitalsKey(careState);
+  const beforeSleeping = sleeping();
+
+  // 关键：每 30 秒的零头必须留在内存里。以前「看起来没变化就把结果丢掉、只把游标推到 now」，
+  // 单跳损耗小于显示精度，被四舍五入吃掉，等于常驻时五个数值全程不动。
+  careState = settle(careState, Date.now());
+
+  if (eventKey(careState) !== beforeEvents || sleeping() !== beforeSleeping) {
+    commitState(careState); // 打工完成 / 生病 / 跨天 / 睡着或醒来的那一下：立刻落盘 + 广播
     return;
   }
-  // 数值没变就只推进内存中的游标，避免无意义的落盘与全量广播
-  careState.lastSettledAt = next.lastSettledAt;
+  if (vitalsKey(careState) !== beforeVitals) broadcast();
+
+  // 只有零头在动时不写盘：最多每分钟落一次存档，崩溃后重开按 lastSettledAt 补算，不会丢值
+  if (Date.now() - lastPersistAt >= PERSIST_INTERVAL_MS) {
+    lastPersistAt = Date.now();
+    writeJson(carePath, careState);
+  }
 }
 
 // ---------- IPC ----------
@@ -771,10 +755,10 @@ ipcMain.handle('care:action', (_event, action: { type: string; id?: string; scor
     case 'game': {
       const result = finishGame(careState, action.score ?? 0);
       applyAndPush({ state: result.state, message: result.message });
-      return { ok: true, coins: result.coins };
+      return { ok: result.ok, coins: result.coins };
     }
     case 'reset': {
-      commitState(applyLoginBonus(createState(), Date.now()));
+      commitState(createState());
       return { ok: true };
     }
     default:
@@ -785,6 +769,8 @@ ipcMain.handle('reminders:get', () => remindersSnapshot());
 ipcMain.handle('reminders:toggle', (_event, id: string) => {
   reminders.enabled[id] = !reminders.enabled[id];
   writeJson(remindersPath, reminders);
+  // 托盘菜单里的勾选状态跟着一起刷，别让两处显示不一致
+  tray?.setContextMenu(buildMenu());
   return remindersSnapshot();
 });
 ipcMain.handle('reminders:add', (_event, input: { text: string; minutes: number }) => {
@@ -819,6 +805,45 @@ ipcMain.on('pet:drag-move', (_event, point: { x: number; y: number }) => {
 ipcMain.on('pet:drag-end', () => {
   dragOrigin = null;
 });
+// 桌宠窗口整块透明，只有立绘像素该接住鼠标。渲染进程把命中图报上来，这里轮询光标位置决定穿透：
+// 不用 setIgnoreMouseEvents(forward: true) —— 实测 Windows 上一旦进入穿透就收不到转发来的
+// mousemove，窗口会永久点不动。
+ipcMain.on('pet:mask', (_event, mask: PetHitMask | null) => {
+  petHitMask = mask && mask.bits && mask.rect.width > 0 ? mask : null;
+  applyPetHitTest();
+});
+
+/** 按当前光标位置更新桌宠窗口的鼠标穿透状态，只在状态真的变了时才调系统接口 */
+function applyPetHitTest(): void {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  if (settings.clickThrough) {
+    if (!petIgnoring) {
+      petIgnoring = true;
+      petWindow.setIgnoreMouseEvents(true, { forward: true });
+      logLine('hit', 'passthrough（全局穿透）');
+    }
+    return;
+  }
+  let hit = !petHitMask; // 命中图没到之前维持整窗可点的老行为
+  if (petHitMask) {
+    const point = screen.getCursorScreenPoint();
+    const bounds = petWindow.getBounds();
+    const { left, top, width, height } = petHitMask.rect;
+    const localX = point.x - bounds.x - left;
+    const localY = point.y - bounds.y - top;
+    if (localX >= 0 && localY >= 0 && localX < width && localY < height) {
+      const res = petHitMask.res;
+      const mx = Math.min(res - 1, Math.floor((localX / width) * res));
+      const my = Math.min(res - 1, Math.floor((localY / height) * res));
+      hit = petHitMask.bits[my * res + mx] === 1;
+    }
+  }
+  const ignore = !hit;
+  if (ignore === petIgnoring) return;
+  petIgnoring = ignore;
+  petWindow.setIgnoreMouseEvents(ignore, { forward: true });
+  logLine('hit', ignore ? 'passthrough' : 'interactive');
+}
 ipcMain.on('pet:context-menu', () => {
   buildMenu().popup({ window: petWindow ?? undefined });
 });
@@ -970,13 +995,16 @@ if (!gotLock) {
     petWindow?.focus();
   });
   app.whenReady().then(() => {
-    careState = applyLoginBonus(settle(careState, Date.now()), Date.now());
+    // settle 里已经包含跨天见面礼，不用再单独调一次
+    careState = settle(careState, Date.now());
     writeJson(carePath, careState);
     createPetWindow();
     createTray();
     settleTick();
     setInterval(settleTick, 30_000);
     setInterval(tickReminders, 20_000);
+    // 桌宠只在光标压到立绘上时才接鼠标，靠轮询系统光标实现
+    petHitTimer = setInterval(applyPetHitTest, PET_HIT_INTERVAL_MS);
     tickReminders();
     app.on('activate', () => petWindow?.show());
     if (process.env.JINGXI_MENU_DUMP) dumpMenu(process.env.JINGXI_MENU_DUMP);
@@ -984,6 +1012,10 @@ if (!gotLock) {
   });
   app.on('before-quit', () => {
     quitting = true;
+    if (petHitTimer) {
+      clearInterval(petHitTimer);
+      petHitTimer = null;
+    }
     persistAll();
   });
   app.on('window-all-closed', () => {

@@ -1,5 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CareActionResult, CareAction, CareStatePayload, JingxiApi, PlayPayload, RemindersView, SettingsView } from '../shared/api';
+import type {
+  CareActionResult,
+  CareAction,
+  CareStatePayload,
+  JingxiApi,
+  PetHitMask,
+  PlayPayload,
+  RemindersView,
+  SettingsView,
+} from '../shared/api';
 
 const api: JingxiApi = {
   settings: {
@@ -35,6 +44,7 @@ const api: JingxiApi = {
     dragStart: (x: number, y: number) => ipcRenderer.send('pet:drag-start', { x, y }),
     dragMove: (x: number, y: number) => ipcRenderer.send('pet:drag-move', { x, y }),
     dragEnd: () => ipcRenderer.send('pet:drag-end'),
+    mask: (mask: PetHitMask) => ipcRenderer.send('pet:mask', mask),
     contextMenu: () => ipcRenderer.send('pet:context-menu'),
     onPlay: (callback) => {
       const listener = (_event: unknown, payload: PlayPayload) => callback(payload);

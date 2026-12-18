@@ -15,6 +15,18 @@ export interface IllnessView {
   symptom: string;
 }
 
+/**
+ * 桌宠命中图：1 表示该格压在立绘上。
+ * 窗口整块透明，主进程拿它判断光标是否真的压在人物上，决定要不要让窗口穿透鼠标。
+ */
+export interface PetHitMask {
+  /** 命中图边长（正方形） */
+  res: number;
+  bits: Uint8Array;
+  /** 画布在窗口内的位置，单位 CSS px */
+  rect: { left: number; top: number; width: number; height: number };
+}
+
 export interface CareStatePayload {
   care: CareState;
   sleeping: boolean;
@@ -91,6 +103,8 @@ export interface JingxiApi {
     dragStart: (x: number, y: number) => void;
     dragMove: (x: number, y: number) => void;
     dragEnd: () => void;
+    /** 立绘命中图 + 画布在窗口内的位置：主进程据此判断光标是否压在立绘上，决定要不要让窗口穿透 */
+    mask: (mask: PetHitMask) => void;
     contextMenu: () => void;
     onPlay: (callback: (payload: PlayPayload) => void) => () => void;
     onBubble: (callback: (text: string) => void) => () => void;

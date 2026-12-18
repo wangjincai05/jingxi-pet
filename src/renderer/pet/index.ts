@@ -55,7 +55,31 @@ const bubble = document.getElementById('feedback-bubble') as HTMLDivElement;
 const zzz = document.getElementById('zzz') as HTMLSpanElement;
 const cosmetic = document.getElementById('cosmetic') as HTMLSpanElement;
 
+const CANVAS = canvas.width;
+/** 量内容框与命中判定用 1/4 分辨率就够：误差不到 1 个屏幕像素 */
+const MASK_RES = 128;
+const MASK_STEP = CANVAS / MASK_RES;
+const HIT_ALPHA = 24;
+/** 画布底部留一点，脚底投影才压在脚下而不是被窗口边缘切掉 */
+const BOTTOM_INSET = 14;
+
+interface SpriteTransform {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+}
+
 const sprites: Record<string, ImageBitmap> = {};
+/** 立绘四周留白很大（512 画布里人物只占中间一块），这里按内容框等比放大、底部对齐 */
+let transform: SpriteTransform | null = null;
+let hitMask: Uint8Array | null = null;
+let hitMaskStage: Stage | null = null;
+
 let frameIndex = 0;
 let currentState = 'idle';
 let frameTimer = 0;
@@ -65,6 +89,108 @@ let isSick = false;
 let shownFrame = '';
 let rafId = 0;
 let blinkTimer = 0;
+
+/** 某个形态用到哪些图（待机/睡觉/生病的立绘 + 该形态的动画帧） */
+function stageFrames(target: Stage): string[] {
+  const names = new Set<string>();
+  if (target === 'girl') for (const state of Object.values(STATES)) for (const name of state.frames) names.add(name);
+  for (const name of Object.values(STAGE_ART[target])) names.add(name);
+  return [...names];
+}
+
+function probeContext(): CanvasRenderingContext2D | null {
+  const probe = document.createElement('canvas');
+  probe.width = MASK_RES;
+  probe.height = MASK_RES;
+  return probe.getContext('2d', { willReadFrequently: true });
+}
+
+/** 扫一遍所有立绘，求出并集内容框，再换算成“等比放大 + 水平居中 + 底部对齐”的绘制参数 */
+function buildTransform(): void {
+  const pctx = probeContext();
+  if (!pctx) return;
+  let x0 = MASK_RES;
+  let y0 = MASK_RES;
+  let x1 = -1;
+  let y1 = -1;
+  for (const sprite of Object.values(sprites)) {
+    pctx.clearRect(0, 0, MASK_RES, MASK_RES);
+    pctx.drawImage(sprite, 0, 0, MASK_RES, MASK_RES);
+    const { data } = pctx.getImageData(0, 0, MASK_RES, MASK_RES);
+    for (let p = 0; p < MASK_RES * MASK_RES; p += 1) {
+      if (data[p * 4 + 3]! <= 8) continue;
+      const x = p % MASK_RES;
+      const y = (p - x) / MASK_RES;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) return;
+  const sx = x0 * MASK_STEP;
+  const sy = y0 * MASK_STEP;
+  const sw = (x1 - x0 + 1) * MASK_STEP;
+  const sh = (y1 - y0 + 1) * MASK_STEP;
+  const scale = Math.min(CANVAS / sw, (CANVAS - BOTTOM_INSET) / sh);
+  const dw = sw * scale;
+  const dh = sh * scale;
+  transform = { sx, sy, sw, sh, dw, dh, dx: (CANVAS - dw) / 2, dy: CANVAS - BOTTOM_INSET - dh };
+  console.info('[pet] sprite transform', JSON.stringify(transform));
+}
+
+/**
+ * 命中图：把该形态会出现的所有帧按同一套变换画到小画布上取并集。
+ * 窗口是透明的，但透明区域照样会截获鼠标——只有图上的像素才应该“接得住”点击。
+ */
+function buildHitMask(target: Stage): void {
+  if (hitMask && hitMaskStage === target) return;
+  const pctx = probeContext();
+  if (!pctx) return;
+  const mask = new Uint8Array(MASK_RES * MASK_RES);
+  for (const name of stageFrames(target)) {
+    const sprite = sprites[name];
+    if (!sprite) continue;
+    pctx.clearRect(0, 0, MASK_RES, MASK_RES);
+    if (transform) {
+      pctx.drawImage(
+        sprite,
+        transform.sx,
+        transform.sy,
+        transform.sw,
+        transform.sh,
+        transform.dx / MASK_STEP,
+        transform.dy / MASK_STEP,
+        transform.dw / MASK_STEP,
+        transform.dh / MASK_STEP,
+      );
+    } else {
+      pctx.drawImage(sprite, 0, 0, MASK_RES, MASK_RES);
+    }
+    const { data } = pctx.getImageData(0, 0, MASK_RES, MASK_RES);
+    for (let p = 0; p < mask.length; p += 1) {
+      if (data[p * 4 + 3]! > HIT_ALPHA) mask[p] = 1;
+    }
+  }
+  hitMask = mask;
+  hitMaskStage = target;
+  sendMask();
+}
+
+/**
+ * 把命中图和画布在窗口里的位置交给主进程。
+ * 主进程靠轮询光标位置判断穿刺，不走 setIgnoreMouseEvents(forward)——实测 Windows 上
+ * 一旦进入穿透就再也收不到转发的 mousemove，桌宠会从此点不动。
+ */
+function sendMask(): void {
+  if (!hitMask) return;
+  const rect = canvas.getBoundingClientRect();
+  api.pet.mask({
+    res: MASK_RES,
+    bits: hitMask,
+    rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+  });
+}
 
 /** 静止时的“底态”：睡着优先，其次生病，最后普通待机 */
 function restState(): string {
@@ -79,7 +205,12 @@ function draw(): void {
   rafId = 0;
   const sprite = sprites[shownFrame];
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (sprite) ctx.drawImage(sprite, 0, 0);
+  if (!sprite) return;
+  if (!transform) {
+    ctx.drawImage(sprite, 0, 0);
+    return;
+  }
+  ctx.drawImage(sprite, transform.sx, transform.sy, transform.sw, transform.sh, transform.dx, transform.dy, transform.dw, transform.dh);
 }
 
 function paint(nextName: string): void {
@@ -187,6 +318,7 @@ function applyCareState(payload: CareStatePayload): void {
     void container.offsetWidth;
     container.classList.add('grow-flash');
     window.setTimeout(() => container.classList.remove('grow-flash'), 2000);
+    window.setTimeout(() => buildHitMask(stage), 0);
   }
   const emoji = payload.care.wearing ? COSMETIC_EMOJI[payload.care.wearing] : '';
   cosmetic.hidden = !emoji;
@@ -285,10 +417,15 @@ container.addEventListener('contextmenu', (event) => {
 api.pet.onPlay(({ stateId, durationMs }) => playTransient(stateId, durationMs));
 api.pet.onBubble((text) => showBubble(text));
 api.care.onState((payload) => applyCareState(payload));
+// 尺寸档位变了，画布在窗口里的位置也跟着变，把命中图的位置重报一次
+window.addEventListener('resize', () => sendMask());
 
 void (async () => {
   await preloadFrames();
+  buildTransform();
   const payload = await api.care.get();
   applyCareState(payload);
   setState(restState());
+  // 命中图只服务点击穿透，放到第一帧之后算，别拖慢启动
+  window.setTimeout(() => buildHitMask(stage), 0);
 })();
