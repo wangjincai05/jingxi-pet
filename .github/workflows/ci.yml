@@ -1,9 +1,8 @@
 name: CI
 
+# 目前账号的 Actions 跑不起来（run 起来 19 秒就失败、0 个 step），所以先只留手动触发，
+# 免得每次 push 都在提交列表上挂个红叉。等 Actions 可用后把 push / pull_request 打开即可。
 on:
-  push:
-    branches: [main, develop]
-  pull_request:
   workflow_dispatch:
 
 jobs:

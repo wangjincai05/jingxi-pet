@@ -9,10 +9,6 @@
   <sub>Electron + TypeScript · v0.6 · Windows</sub>
 </p>
 
-<p align="center">
-  <a href="https://github.com/wangjincai05/jingxi-pet/actions/workflows/ci.yml"><img src="https://github.com/wangjincai05/jingxi-pet/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-</p>
-
 一只住在屏幕右下角的鲸鱼娘。她会饿、会困、会生病，会长大，也会提醒你喝水和别久坐。
 全部逻辑在本地运行，不请求任何网络接口，存档就是你自己电脑上的三个 JSON 文件。
 
