@@ -21,6 +21,57 @@ async function clean() {
   await rm(path.join(appDir, 'preload.js'), { force: true });
 }
 
+/**
+ * 不参与运行时的素材：素材处理报告，以及角色没在用的备选待机帧（idle-01 才是待机）。
+ * 复制前逐个文件判断——但排除的东西必须真的没被代码引用，所以打包后还会反查一遍。
+ */
+const SKIP_ASSET = [/^asset-processing-report\.json$/, /^idle-0[234]\.png$/];
+
+/** 按白名单外的规则逐个复制素材，返回被跳过的文件名 */
+async function copyAssets() {
+  const from = path.join(root, 'src/assets');
+  const to = path.join(appDir, 'assets');
+  const skipped = [];
+  const walk = async (dir) => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const source = path.join(dir, entry.name);
+      const target = path.join(to, path.relative(from, source));
+      if (entry.isDirectory()) {
+        await mkdir(target, { recursive: true });
+        await walk(source);
+        continue;
+      }
+      if (SKIP_ASSET.some((pattern) => pattern.test(entry.name))) {
+        skipped.push(entry.name);
+        continue;
+      }
+      await mkdir(path.dirname(target), { recursive: true });
+      await copyFile(source, target);
+    }
+  };
+  await mkdir(to, { recursive: true });
+  await walk(from);
+  return skipped;
+}
+
+/** 把 app/ 里所有会读素材的文本拼起来，用来反查“某个素材到底有没有被引用” */
+async function collectBundleText() {
+  const parts = [];
+  const walk = async (dir) => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full);
+        continue;
+      }
+      if (!/\.(js|html|css|json)$/.test(entry.name)) continue;
+      parts.push(await readFile(full, 'utf8'));
+    }
+  };
+  await walk(appDir);
+  return parts.join('\n');
+}
+
 async function bundle() {
   await clean();
   await build({
@@ -65,7 +116,14 @@ async function bundle() {
       await copyFile(source, path.join(appDir, `renderers/${name}/${file}`));
     }
   }
-  await cp(path.join(root, 'src/assets'), path.join(appDir, 'assets'), { recursive: true });
+  const skippedAssets = await copyAssets();
+  // 反查：被排除的素材若在代码里出现过，说明排除规则已经过时，直接让构建失败
+  const bundleText = await collectBundleText();
+  for (const name of skippedAssets) {
+    const stem = name.replace(/\.[^.]+$/, '');
+    if (bundleText.includes(stem)) throw new Error(`assets/${name} 已被代码引用，不能加进 SKIP_ASSET`);
+  }
+  if (skippedAssets.length > 0) console.log(`跳过未使用素材 ${skippedAssets.length} 个：${skippedAssets.join(', ')}`);
   // 运行时的 package.json 由根配置生成，不再维护第二份版本号
   await writeFile(
     path.join(appDir, 'package.json'),

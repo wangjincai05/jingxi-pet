@@ -9,6 +9,10 @@
   <sub>Electron + TypeScript · v0.6 · Windows</sub>
 </p>
 
+<p align="center">
+  <a href="https://github.com/wangjincai05/jingxi-pet/actions/workflows/ci.yml"><img src="https://github.com/wangjincai05/jingxi-pet/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
 一只住在屏幕右下角的鲸鱼娘。她会饿、会困、会生病，会长大，也会提醒你喝水和别久坐。
 全部逻辑在本地运行，不请求任何网络接口，存档就是你自己电脑上的三个 JSON 文件。
 
@@ -33,7 +37,7 @@
 - **TypeScript strict**（含 `noUncheckedIndexedAccess`），`npm run typecheck` 0 错误。
 - **主进程是唯一状态源**。`src/main/care.ts` 是纯函数领域层（`settle` / `interact` / `useItem` / `startJob` / `visitDoctor` / `claimTask` …），`src/main/main.ts` 负责窗口、托盘、菜单、提醒与 IPC；两个渲染进程只做展示与转发，通过 `preload` 暴露的 `window.jingxi` 桥接。
 - **原子写存档**：`tmp` + `rename`，中途断电也不会写坏 JSON。数值按 30 秒结算一次，零头只留在内存里，每分钟最多落盘一次；每个用户动作和退出时立即落盘。
-- **esbuild 打包**：`build.mjs` 把主进程、preload 和两个 renderer 打进 `app/`；`--package` 再把 Electron 运行时拷进 `release/鲸汐桌宠/`，并顺手用 `resedit` 改写 exe 的图标与版本信息。
+- **esbuild 打包**：`build.mjs` 把主进程、preload 和两个 renderer 打进 `app/`；素材按 `SKIP_ASSET` 过滤（素材处理报告与没在用的备选帧不进包），并在打包后反查“被排除的素材确实没被引用”，引用到就构建失败；`--package` 再把 Electron 运行时拷进 `release/鲸汐桌宠/`，并顺手用 `resedit` 改写 exe 的图标与版本信息。
 - **无渲染框架**：原生 DOM + CSS，零运行时依赖。
 - **不闪烁**：桌宠单帧渲染（每帧先清空再画一张图，不做跨帧叠加），待机只用一条 CSS 浮动动画，立绘启动时预解码成位图，变暗用透明度而非滤镜。实测 CPU 占用约 10%，180 帧 p95 17.7 ms，屏幕取样亮度波动 0.91/255。
 - **只有立绘接鼠标**：渲染进程按当前形态把所有帧的 alpha 并集成一张 128×128 命中图报给主进程，主进程每 80 ms 读一次系统光标位置决定 `setIgnoreMouseEvents`。不走 `forward: true`——Windows 上进入穿透后收不到转发来的 mousemove，窗口会从此点不动。

@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # 仓库没有提交 lockfile，用 install 而不是 ci
+      - run: npm install --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Format
+        run: npx prettier --check "src/**/*.{ts,css,html}" "tests/**/*.ts" "tools/*.ts" build.mjs
+      - name: Build bundles
+        run: npm run build
